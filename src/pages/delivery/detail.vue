@@ -33,6 +33,26 @@
           <text class="value">{{ detail.pubwinId || "无" }}</text>
         </view>
       </view>
+      <!-- 撤销信息卡片（仅已撤销发货时展示） -->
+      <view class="info-card" v-if="detail.status === 'DELIVERY_REVOKED'">
+        <view class="card-title">撤销信息</view>
+        <view class="info-row">
+          <text class="label">撤销原因</text>
+          <text class="value">{{
+            getDictLabel("WJ_DELIVERY_REVOKE_REASON", detail.deliveryRevokeReason) || "-"
+          }}</text>
+        </view>
+        <view class="info-row">
+          <text class="label">撤销人</text>
+          <text class="value">{{
+            detail.deliveryRevokedByName || detail.deliveryRevokedBy || "-"
+          }}</text>
+        </view>
+        <view class="info-row">
+          <text class="label">撤销时间</text>
+          <text class="value">{{ detail.deliveryRevokedTime || "-" }}</text>
+        </view>
+      </view>
       <!-- 发货信息卡片 -->
       <view class="info-card">
         <view class="card-title">发货信息</view>
@@ -170,6 +190,7 @@ const STATUS_MAP = {
   DELIVERED: { cls: "pending", icon: "ship", desc: "货物已在运输途中" },
   COMPLETED: { cls: "completed", icon: "checked", desc: "已签收完成" },
   REJECTED: { cls: "rejected", icon: "close", desc: "申请已被驳回" },
+  DELIVERY_REVOKED: { cls: "other", icon: "close", desc: "该发货任务已撤销" },
 };
 
 const statusCls = ref("");

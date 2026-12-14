@@ -150,6 +150,14 @@
           >
             确认签收
           </div>
+          <div
+            v-if="item.status === 'DELIVERED'"
+            class="btn btn-outline btn-withdraw"
+            @click="handleAction('revokeDelivered', item)"
+            v-has="'WJ_DELIVERY_PERSON'"
+          >
+            已发货撤销
+          </div>
           <div class="btn btn-outline" @click="goToDetail(item)">查看详情</div>
           <div
             v-if="canWithdraw(item)"
@@ -284,6 +292,55 @@
       </view>
     </wd-popup>
 
+    <!-- 已发货撤销弹窗（必选撤销原因） -->
+    <wd-popup
+      v-model="showRevoke"
+      position="bottom"
+      :safe-area-inset-bottom="true"
+      custom-style="border-radius: 24rpx 24rpx 0 0;"
+      @close="closeRevoke"
+    >
+      <view class="action-popup">
+        <view class="popup-header">
+          <text class="popup-title">已发货撤销</text>
+          <wd-icon name="close" size="20px" color="#999" @click="closeRevoke" />
+        </view>
+        <view class="popup-body">
+          <view class="revoke-warning">
+            <view class="revoke-warning-item">
+              1. 本功能仅用于实物未发出的误操作；
+            </view>
+            <view class="revoke-warning-item">
+              2. 撤销后将红冲原出库库存，并撤销关联的出货单/换货单/待回寄单；
+            </view>
+            <view class="revoke-warning-item">
+              3. 原任务撤销后为终态不可恢复，如需正确发货请新建发货任务；
+            </view>
+            <view class="revoke-warning-item">
+              4. 不会退款，也不会撤销合同、支付、发票。
+            </view>
+          </view>
+          <view class="popup-label">撤销原因</view>
+          <DictSelectPicker
+            v-model="revokeForm.deliveryRevokeReason"
+            dict-key="WJ_DELIVERY_REVOKE_REASON"
+            title="选择撤销原因"
+            placeholder="请选择撤销原因"
+          />
+        </view>
+        <view class="popup-footer">
+          <button class="btn-cancel" @click="closeRevoke">取消</button>
+          <button
+            class="btn-submit btn-revoke"
+            :disabled="actionSubmitting"
+            @click="confirmRevoke"
+          >
+            {{ actionSubmitting ? "提交中..." : "确认撤销" }}
+          </button>
+        </view>
+      </view>
+    </wd-popup>
+
     <!-- 回寄确认弹窗（滑动验证通过后才能确认） -->
     <wd-popup
       v-model="showReturnConfirm"
@@ -291,8 +348,7 @@
       custom-style="width: 600rpx; border-radius: 24rpx;"
       @close="closeReturnConfirm"
       @after-enter="handleReturnPopupShown"
-    >
-      <view class="action-popup return-confirm-popup">
+    >      <view class="action-popup return-confirm-popup">
         <view class="popup-header">
           <text class="popup-title">回寄确认</text>
           <wd-icon
@@ -347,6 +403,7 @@ import {
   receiveDelivery,
   returnDeviceDelivery,
   withdrawDelivery,
+  revokeDeliveredDelivery,
 } from "@/api/delivery";
 import { useDict } from "@/hooks/useDict";
 import { useGlobalStore } from "@/store/global";
@@ -390,6 +447,7 @@ const STATUS_VISUAL_MAP = {
   DELIVERED: "pending",
   COMPLETED: "completed",
   REJECTED: "rejected",
+  DELIVERY_REVOKED: "other",
 };
 
 function getStatusClass(status) {
@@ -610,6 +668,36 @@ async function confirmDeliver() {
   }
 }
 
+// 已发货撤销弹窗（撤销原因为预置字典，必填）
+const showRevoke = ref(false);
+const revokeForm = ref({ deliveryRevokeReason: "" });
+
+function closeRevoke() {
+  showRevoke.value = false;
+  revokeForm.value = { deliveryRevokeReason: "" };
+}
+
+async function confirmRevoke() {
+  if (!revokeForm.value.deliveryRevokeReason) {
+    uni.showToast({ title: "请选择撤销原因", icon: "none" });
+    return;
+  }
+  actionSubmitting.value = true;
+  try {
+    await revokeDeliveredDelivery({
+      id: currentItem.value.id,
+      deliveryRevokeReason: revokeForm.value.deliveryRevokeReason,
+    });
+    uni.showToast({ title: "撤销成功", icon: "success" });
+    closeRevoke();
+    fetchList(true);
+  } catch (error) {
+    console.error("已发货撤销失败", error);
+  } finally {
+    actionSubmitting.value = false;
+  }
+}
+
 // 回寄确认弹窗（滑动验证通过后才能确认）
 const showReturnConfirm = ref(false);
 const slideVerified = ref(false);
@@ -711,6 +799,12 @@ async function handleAction(actionType, item) {
         }
       },
     });
+  }
+  if (actionType === "revokeDelivered") {
+    currentItem.value = item;
+    revokeForm.value = { deliveryRevokeReason: "" };
+    showRevoke.value = true;
+    return;
   }
   if (actionType === "returnDevice") {
     openReturnConfirm(item);
@@ -1098,6 +1192,21 @@ onShow(async () => {
     .placeholder-style {
       color: #969799;
     }
+
+    /* 已发货撤销警示文案 */
+    .revoke-warning {
+      background-color: #fff7e6;
+      border: 1rpx solid #ffd591;
+      border-radius: 12rpx;
+      padding: 20rpx 24rpx;
+      margin-bottom: 24rpx;
+
+      .revoke-warning-item {
+        font-size: 26rpx;
+        color: #d46b08;
+        line-height: 1.6;
+      }
+    }
   }
 
   .popup-footer {
@@ -1133,6 +1242,11 @@ onShow(async () => {
 
       &:disabled {
         opacity: 0.6;
+      }
+
+      /* 已发货撤销确认按钮用危险色 */
+      &.btn-revoke {
+        background-color: #ff4d4f;
       }
     }
   }

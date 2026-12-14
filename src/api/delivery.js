@@ -30,6 +30,11 @@ export function withdrawDelivery(data) {
   return post("/wjapp/wjMobile/deliveryTask/withdraw", data);
 }
 
+// 已发货撤销（红冲库存，终态不可恢复）
+export function revokeDeliveredDelivery(data) {
+  return post("/wjapp/wjMobile/deliveryTask/revokeDelivered", data);
+}
+
 // 确认发货
 export function deliverDelivery(data) {
   return post("/wjapp/wjMobile/deliveryTask/deliver", data);
