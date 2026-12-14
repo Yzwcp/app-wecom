@@ -70,6 +70,14 @@
             custom-class="form-input-bg"
           />
         </view>
+
+        <!-- 自动生成发货单 -->
+        <view class="field-block switch-row">
+          <view class="switch-label">
+            <view class="field-lbl">是否自动生成发货单</view>
+          </view>
+          <wd-switch v-model="form.autoCreateDelivery" :disabled="isDetail" />
+        </view>
       </view>
 
       <!-- 产品明细 -->
@@ -300,6 +308,7 @@ const form = ref({
   orderName: "",
   orderType: "",
   autoSyncService: false,
+  autoCreateDelivery: false,
   actualAmount: "",
   remark: "",
   productList: [],
@@ -377,10 +386,16 @@ function onGoodsConfirm(prod, row) {
 
 function addProduct() {
   form.value.productList.push(newProduct());
+  // 有产品明细默认开启自动生成发货单
+  form.value.autoCreateDelivery = true;
 }
 
 function removeProduct(index) {
   form.value.productList.splice(index, 1);
+  // 明细清空后默认关闭自动生成发货单
+  if (!form.value.productList.length) {
+    form.value.autoCreateDelivery = false;
+  }
 }
 
 onLoad((op) => {
@@ -403,6 +418,15 @@ async function loadOrderDetail(id) {
     const order = data.order || data;
     const productList =
       data.productList || order.productList || order.products || [];
+    // 后端未存该字段时，按产品明细有无数据给默认值
+    const autoCreateDelivery =
+      order.autoCreateDelivery === undefined ||
+      order.autoCreateDelivery === null ||
+      order.autoCreateDelivery === ""
+        ? productList.length > 0
+        : order.autoCreateDelivery === true ||
+          order.autoCreateDelivery === 1 ||
+          order.autoCreateDelivery === "1";
     form.value = {
       orderName: order.orderName || "",
       orderType: order.orderType || "",
@@ -410,6 +434,7 @@ async function loadOrderDetail(id) {
         order.autoSyncService === true ||
         order.autoSyncService === 1 ||
         order.autoSyncService === "1",
+      autoCreateDelivery,
       actualAmount: order.actualAmount ?? "",
       remark: order.remark || "",
       productList: productList.map((p) => ({
@@ -489,6 +514,7 @@ function submitForm() {
     orderName: form.value.orderName,
     orderType: form.value.orderType || undefined,
     autoSyncService: form.value.autoSyncService ? "1" : "2",
+    autoCreateDelivery: form.value.autoCreateDelivery ? "1" : "2",
     actualAmount:
       form.value.actualAmount === ""
         ? undefined

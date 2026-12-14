@@ -412,6 +412,95 @@
               />
             </view>
           </view>
+
+          <!-- 算力设备列表 -->
+          <view class="device-section">
+            <view class="device-section-header">
+              <text class="device-section-title">算力设备列表</text>
+              <view class="action-btn-text" @click="addCloudDevice">
+                <wd-icon name="add" size="14px" />添加设备
+              </view>
+            </view>
+            <view
+              v-for="(item, idx) in cloudDeviceList"
+              :key="idx"
+              class="sub-card"
+            >
+              <view class="sub-card-header">
+                <view class="tag-idx">{{ pad(idx + 1) }}</view>
+                <text class="sub-title">{{ item.deviceName || "未命名" }}</text>
+                <view class="sub-actions">
+                  <text class="save-text" @click="saveCloudDevice(item)"
+                    >保存</text
+                  >
+                  <wd-icon
+                    name="delete"
+                    size="16px"
+                    color="#ee0a24"
+                    style="margin-left: 20rpx"
+                    @click="removeCloudDevice(item, idx)"
+                  />
+                </view>
+              </view>
+              <view class="sub-card-content">
+                <view class="field-item">
+                  <view class="field-label">设备名称</view>
+                  <wd-input
+                    v-model="item.deviceName"
+                    placeholder="请输入设备名称"
+                    no-border
+                  />
+                </view>
+                <view class="field-row">
+                  <view class="field-item flex-1">
+                    <view class="field-label">CPU型号</view>
+                    <wd-input
+                      v-model="item.cpu"
+                      placeholder="请输入CPU型号"
+                      no-border
+                    />
+                  </view>
+                  <view class="field-item flex-1">
+                    <view class="field-label">显卡型号</view>
+                    <wd-input
+                      v-model="item.gpu"
+                      placeholder="请输入显卡型号"
+                      no-border
+                    />
+                  </view>
+                </view>
+                <view class="field-row">
+                  <view class="field-item flex-1">
+                    <view class="field-label">内存</view>
+                    <wd-input
+                      v-model="item.memory"
+                      placeholder="请输入内存"
+                      no-border
+                    />
+                  </view>
+                  <view class="field-item flex-1">
+                    <view class="field-label">显示器刷新率</view>
+                    <wd-input
+                      v-model="item.refreshRate"
+                      placeholder="请输入刷新率"
+                      no-border
+                    />
+                  </view>
+                </view>
+                <view class="field-item">
+                  <view class="field-label">IP地址</view>
+                  <wd-input
+                    v-model="item.ipAddress"
+                    placeholder="请输入IP地址"
+                    no-border
+                  />
+                </view>
+              </view>
+            </view>
+            <view v-if="!cloudDeviceList.length" class="empty-tip"
+              >暂无设备，点击上方添加</view
+            >
+          </view>
         </view>
       </view>
 
@@ -551,7 +640,14 @@
 <script setup>
 import { ref, reactive, computed } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
-import { getCustomerDetail, editCustomer } from "@/api";
+import {
+  getCustomerDetail,
+  editCustomer,
+  getStoreDevicePage,
+  addStoreDevice,
+  editStoreDevice,
+  removeStoreDevice,
+} from "@/api";
 import ImgUpload from "../../components/ImgUpload.vue";
 import DictSelectPicker from "../../components/DictSelectPicker.vue";
 import {
@@ -788,6 +884,127 @@ function removeContact(idx) {
   formData.contactList.splice(idx, 1);
 }
 
+// ========== 算力设备（独立接口增删改，参考 PC 端逻辑） ==========
+const cloudDeviceList = ref([]);
+// 已入库设备的快照，用于提交表单前检测未保存的修改
+let cloudDeviceSnapshot = {};
+
+function pickDeviceFields(d) {
+  return {
+    deviceName: d.deviceName || "",
+    cpu: d.cpu || "",
+    gpu: d.gpu || "",
+    memory: d.memory || "",
+    ipAddress: d.ipAddress || "",
+    refreshRate: d.refreshRate || "",
+  };
+}
+
+// 加载设备列表
+async function fetchCloudDeviceList() {
+  if (!formData.id) return;
+  try {
+    const data = await getStoreDevicePage({ storeId: formData.id });
+    const records = data?.records || data || [];
+    cloudDeviceList.value = records.map((d) => ({
+      id: d.id,
+      ...pickDeviceFields(d),
+    }));
+    cloudDeviceSnapshot = {};
+    cloudDeviceList.value.forEach((d) => {
+      cloudDeviceSnapshot[d.id] = JSON.stringify(pickDeviceFields(d));
+    });
+  } catch (error) {
+    console.error("获取算力设备列表失败", error);
+  }
+}
+
+// 找出未保存的设备：新增的（无 id）或已入库但被修改过的
+function getUnsavedCloudDevices() {
+  return cloudDeviceList.value.filter((item) => {
+    if (!item.id) return true;
+    return cloudDeviceSnapshot[item.id] !== JSON.stringify(pickDeviceFields(item));
+  });
+}
+
+// 提交表单前，先把未保存的算力设备逐个保存
+async function saveUnsavedCloudDevices() {
+  const unsaved = getUnsavedCloudDevices();
+  if (!unsaved.length) return;
+  if (!formData.id) {
+    uni.showToast({ title: "请先保存客户信息", icon: "none" });
+    throw new Error("store not saved");
+  }
+  uni.showLoading({ title: "算力设备保存中", mask: true });
+  try {
+    for (const item of unsaved) {
+      const params = { ...pickDeviceFields(item), storeId: formData.id };
+      if (item.id) {
+        await editStoreDevice({ ...params, id: item.id });
+      } else {
+        await addStoreDevice(params);
+      }
+    }
+    await fetchCloudDeviceList();
+  } finally {
+    uni.hideLoading();
+  }
+}
+
+// 添加一行空设备（保存时才调接口）
+function addCloudDevice() {
+  if (!formData.id) {
+    uni.showToast({ title: "请先保存客户信息", icon: "none" });
+    return;
+  }
+  cloudDeviceList.value.push({
+    deviceName: "",
+    cpu: "",
+    gpu: "",
+    memory: "",
+    ipAddress: "",
+    refreshRate: "",
+  });
+}
+
+// 保存设备：有 id 走编辑，无 id 走新增
+async function saveCloudDevice(item) {
+  if (!formData.id) {
+    uni.showToast({ title: "请先保存客户信息", icon: "none" });
+    return;
+  }
+  const params = { ...pickDeviceFields(item), storeId: formData.id };
+  try {
+    if (item.id) {
+      await editStoreDevice({ ...params, id: item.id });
+    } else {
+      await addStoreDevice(params);
+    }
+    uni.showToast({ title: "设备保存成功", icon: "none" });
+    fetchCloudDeviceList();
+  } catch (error) {}
+}
+
+// 删除设备：已入库的调接口删，未入库的直接移除
+function removeCloudDevice(item, idx) {
+  if (!item.id) {
+    cloudDeviceList.value.splice(idx, 1);
+    return;
+  }
+  uni.showModal({
+    title: "提示",
+    content: "确定删除该设备吗？",
+    success: async (res) => {
+      if (!res.confirm) return;
+      try {
+        await removeStoreDevice({ id: item.id });
+        uni.showToast({ title: "设备删除成功", icon: "none" });
+        fetchCloudDeviceList();
+      } catch (error) {}
+    },
+  });
+}
+
 // ========== 模块折叠 ==========
 function toggleModule(key) {
   collapses.value[key] = !collapses.value[key];
@@ -891,6 +1108,10 @@ async function loadDetail(id) {
       faceDeviceType: face.faceDeviceType,
       faceServiceId: face.id,
     });
+
+    if (store.id) {
+      fetchCloudDeviceList();
+    }
   } catch (error) {
     console.error("加载详情失败", error);
     uni.showToast({ title: "加载失败", icon: "none" });
@@ -982,6 +1203,8 @@ async function handleSubmit() {
   if (submitting.value) return;
   submitting.value = true;
   try {
+    // 先保存未保存的算力设备，再提交表单
+    await saveUnsavedCloudDevices();
     const data = buildSubmitData();
     await editCustomer(data);
     uni.showModal({
@@ -1143,6 +1366,13 @@ onLoad((options) => {
     }
     .sub-actions {
       display: flex;
+      align-items: center;
+
+      .save-text {
+        font-size: 26rpx;
+        color: #0066ff;
+        font-weight: 500;
+      }
     }
   }
 }
@@ -1163,6 +1393,35 @@ onLoad((options) => {
   color: #999;
   font-size: 26rpx;
   padding: 40rpx 0;
+}
+
+/* 算力设备区块 */
+.device-section {
+  margin-top: 28rpx;
+  border-top: 1px dashed #eef3fb;
+  padding-top: 24rpx;
+
+  .device-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20rpx;
+
+    .device-section-title {
+      font-size: 26rpx;
+      font-weight: 500;
+      color: #333;
+    }
+
+    .action-btn-text {
+      font-size: 26rpx;
+      color: #0066ff;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 4rpx;
+    }
+  }
 }
 
 /* 上传区域 */

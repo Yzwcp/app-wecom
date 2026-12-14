@@ -1,23 +1,19 @@
 <template>
   <view class="page">
-    <!-- 顶部状态切换 Tabs -->
-    <view class="tabs-container" id="listTop">
-      <wd-tabs
-        v-if="tabsList?.length > 0"
-        v-model="activeTab"
-        animated
-        color="#2979ff"
-        inactive-color="#666"
-        @change="handleTabChange"
-      >
-        <wd-tab title="全部" name="all"></wd-tab>
-        <wd-tab
-          v-for="item in tabsList"
-          :key="item.value"
-          :title="item.label"
-          :name="item.value"
-        ></wd-tab>
-      </wd-tabs>
+    <!-- 顶部筛选栏：发货状态 / 回寄状态 左右分割 -->
+    <view class="filter-container" id="listTop">
+      <wd-drop-menu custom-class="filter-menu">
+        <wd-drop-menu-item
+          v-model="status"
+          :options="statusOptions"
+          @change="handleFilterChange"
+        />
+        <wd-drop-menu-item
+          v-model="returnStatus"
+          :options="returnStatusOptions"
+          @change="handleFilterChange"
+        />
+      </wd-drop-menu>
     </view>
 
     <!-- 列表区域 -->
@@ -62,11 +58,10 @@
         <!-- 收货信息 -->
         <view class="info-row">
           <view class="field-label label-with-copy">
-          
-			<text>收货地址</text>
-			<view class="copy-btn" @click="handleCopyReceiverInfo(item)">
-			  <wd-icon name="copy" size="30rpx" color="#2979ff" />
-			</view>
+            <text>收货地址</text>
+            <view class="copy-btn" @click="handleCopyReceiverInfo(item)">
+              <wd-icon name="copy" size="30rpx" color="#2979ff" />
+            </view>
           </view>
           <view class="field-value address-value">{{
             item.receiverAddress || "暂无地址"
@@ -78,13 +73,13 @@
             <view class="field-value">{{ item.receiverName || "-" }}</view>
           </view>
           <view class="info-cell">
-            <view class="field-label" >联系电话</view>
+            <view class="field-label">联系电话</view>
             <view class="field-value">{{ item.receiverPhone || "-" }}</view>
           </view>
-		  <view class="info-cell">
-		    <view class="field-label" >PubwinId</view>
-		    <view class="field-value"  >{{ item.pubwinId || "-" }}</view>
-		  </view>
+          <view class="info-cell">
+            <view class="field-label">PubwinId</view>
+            <view class="field-value">{{ item.pubwinId || "-" }}</view>
+          </view>
         </view>
 
         <!-- 发货清单简要 -->
@@ -102,6 +97,12 @@
               >等{{ item.itemList.length }}件</text
             >
           </view>
+        </view>
+
+        <!-- 申请人 -->
+        <view class="info-row">
+          <view class="field-label">申请人</view>
+          <view class="field-value">{{ item.applicantName || "-" }}</view>
         </view>
 
         <!-- 驳回原因 -->
@@ -355,7 +356,10 @@ import { scanQRCode } from "@/utils/wx";
 const { dictMap, getDictLabel } = useDict();
 const globalStore = useGlobalStore();
 
-const activeTab = ref("all");
+// 发货状态筛选：空字符串表示全部
+const status = ref("");
+// 回寄状态筛选：空字符串表示全部
+const returnStatus = ref("");
 const topHeight = ref(0);
 
 const taskList = ref([]);
@@ -366,8 +370,17 @@ const loading = ref(false);
 const isRefreshing = ref(false);
 const loadMoreStatus = ref("");
 
-// 字典：实现动态 Tab 列表
-const tabsList = computed(() => dictMap["WJ_DELIVERY_TASK_STATUS"] || []);
+// 字典：发货状态选项，首项占位表示"全部"（未筛选时标题显示"发货状态（全部）"）
+const statusOptions = computed(() => [
+  { label: "发货状态（全部）", value: "" },
+  ...(dictMap["WJ_DELIVERY_TASK_STATUS"] || []),
+]);
+
+// 字典 WJ_DELIVERY_RETURN_STATUS，首项占位表示"全部"（未筛选时标题显示"回寄状态（全部）"）
+const returnStatusOptions = computed(() => [
+  { label: "回寄状态（全部）", value: "" },
+  ...(dictMap["WJ_DELIVERY_RETURN_STATUS"] || []),
+]);
 
 // 状态值到 CSS 类名的映射（每个状态不同颜色）
 const STATUS_VISUAL_MAP = {
@@ -416,8 +429,13 @@ async function fetchList(isReset = false) {
     size: size.value,
   };
 
-  if (activeTab.value !== "all") {
-    params.status = activeTab.value;
+  if (status.value) {
+    params.status = status.value;
+  }
+
+  // 回寄状态筛选
+  if (returnStatus.value) {
+    params.returnStatus = returnStatus.value;
   }
 
   try {
@@ -489,8 +507,8 @@ function handleCopyReceiverInfo(item) {
   });
 }
 
-function handleTabChange({ name }) {
-  activeTab.value = name;
+// 发货状态 / 回寄状态筛选变化，共用处理
+function handleFilterChange() {
   fetchList(true);
 }
 
@@ -721,17 +739,15 @@ onShow(async () => {
   flex-direction: column;
 }
 
-.tabs-container {
+.filter-container {
   background-color: #ffffff;
-  :deep(.wd-tabs__nav) {
-    background-color: #ffffff;
-  }
-  :deep(.wd-tabs__slider) {
-    width: 40rpx !important;
-    height: 6rpx !important;
-    border-radius: 4rpx;
-    background-color: #2979ff !important;
-  }
+}
+
+/* 顶部筛选栏：压低默认高度，底部细分隔线 */
+:deep(.filter-menu) {
+  --wot-drop-menu-height: 80rpx;
+  background-color: #ffffff;
+  border-bottom: 1rpx solid #f0f3f7;
 }
 
 .list-container {
@@ -891,7 +907,7 @@ onShow(async () => {
 .grid-info-row {
   display: flex;
   margin-bottom: 24rpx;
-	justify-content: space-between;
+  justify-content: space-between;
   .info-cell {
     flex: 1;
   }
@@ -921,6 +937,7 @@ onShow(async () => {
 
 .action-bar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 20rpx;
   border-top: 1rpx solid #f0f3f7;
@@ -930,11 +947,13 @@ onShow(async () => {
     display: flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
+    white-space: nowrap;
     margin: 0;
     padding: 0 36rpx;
-    height: 32px;
+    height: 64rpx;
     line-height: 1;
-    font-size: 12px;
+    font-size: 24rpx;
     border-radius: 12rpx;
     box-sizing: border-box;
     font-weight: 500;
